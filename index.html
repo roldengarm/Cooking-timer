@@ -120,6 +120,7 @@
   var CIRC = 2 * Math.PI * 120;
   var duration = loadDuration();
   var endAt = 0, ticker = null, audioCtx = null;
+  var wakeLock = null, wakeLockGeneration = 0;
   var body = document.body;
   var timeEl = document.getElementById('time');
   var labelEl = document.getElementById('label');
@@ -161,8 +162,32 @@
     });
   }
 
+  function releaseWakeLock() {
+    wakeLockGeneration++;
+    if (wakeLock) {
+      wakeLock.release().catch(function () {});
+      wakeLock = null;
+    }
+  }
+
+  function acquireWakeLock() {
+    if (!navigator.wakeLock || wakeLock || document.visibilityState !== 'visible') return;
+    var generation = ++wakeLockGeneration;
+    navigator.wakeLock.request('screen').then(function (lock) {
+      if (generation !== wakeLockGeneration || !ticker || document.visibilityState !== 'visible') {
+        lock.release().catch(function () {});
+        return;
+      }
+      wakeLock = lock;
+      lock.addEventListener('release', function () {
+        if (wakeLock === lock) wakeLock = null;
+      });
+    }).catch(function () {});
+  }
+
   function stop() {
     if (ticker) { clearInterval(ticker); ticker = null; }
+    releaseWakeLock();
   }
 
   function showIdle() {
@@ -222,7 +247,16 @@
       if (remaining <= 0) { finish(); return; }
       render(remaining);
     }, 100);
+    acquireWakeLock();
   }
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') {
+      if (ticker) acquireWakeLock();
+    } else {
+      releaseWakeLock();
+    }
+  });
 
   body.addEventListener('pointerdown', function (e) {
     if (e.target.closest('#controls')) return;
