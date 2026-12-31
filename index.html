@@ -25,7 +25,7 @@
     overflow: hidden;
     touch-action: manipulation;
   }
-  #ring-wrap { position: relative; width: 260px; height: 260px; }
+  #ring-wrap { position: relative; width: 260px; height: 260px; flex-shrink: 0; }
   svg { transform: rotate(-90deg); }
   #track { stroke: #2e2e4e; }
   #progress {
@@ -44,6 +44,47 @@
   #time { font-size: 72px; font-weight: 700; font-variant-numeric: tabular-nums; }
   #label { font-size: 18px; color: #9a9ab5; margin-top: 4px; }
   #hint { font-size: 15px; color: #6a6a85; }
+  #controls {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding: 0 16px;
+    cursor: default;
+  }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  .chip {
+    background: #2e2e4e;
+    color: #cfcfe8;
+    border: none;
+    border-radius: 999px;
+    padding: 10px 16px;
+    font-size: 16px;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .chip.active { background: #f5b942; color: #1a1a2e; font-weight: 600; }
+  .custom-row { display: flex; gap: 8px; align-items: center; }
+  #custom {
+    background: #2e2e4e;
+    border: 1px solid #3e3e5e;
+    color: #fff;
+    border-radius: 8px;
+    padding: 8px 10px;
+    width: 90px;
+    font-size: 16px;
+    font-family: inherit;
+  }
+  #custom-set {
+    background: #2e2e4e;
+    color: #cfcfe8;
+    border: 1px solid #3e3e5e;
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-size: 16px;
+    font-family: inherit;
+    cursor: pointer;
+  }
   body.done { background: #14351f; }
   body.done #progress { stroke: #4ade80; }
   body.done #time { font-size: 56px; }
@@ -60,21 +101,85 @@
       <div id="label">seconds</div>
     </div>
   </div>
-  <div id="hint">Tap anywhere to start</div>
+  <div id="controls">
+    <div class="chips" id="chips">
+      <button class="chip" data-sec="15">15s</button>
+      <button class="chip" data-sec="30">30s</button>
+      <button class="chip" data-sec="60">1m</button>
+      <button class="chip" data-sec="120">2m</button>
+      <button class="chip" data-sec="300">5m</button>
+    </div>
+    <div class="custom-row">
+      <input id="custom" type="number" inputmode="numeric" min="1" max="3600" placeholder="sec">
+      <button id="custom-set">Set</button>
+    </div>
+  </div>
+  <div id="hint">Tap the timer to start</div>
 <script>
-  var DURATION = 30;
+  var DEFAULT_DURATION = 30;
   var CIRC = 2 * Math.PI * 120;
+  var duration = loadDuration();
   var endAt = 0, ticker = null, audioCtx = null;
   var body = document.body;
   var timeEl = document.getElementById('time');
   var labelEl = document.getElementById('label');
   var hintEl = document.getElementById('hint');
   var progress = document.getElementById('progress');
+  var customInput = document.getElementById('custom');
   progress.style.strokeDasharray = CIRC;
 
+  function loadDuration() {
+    try {
+      var v = parseInt(localStorage.getItem('cookieTimerDuration'), 10);
+      if (v >= 1 && v <= 3600) return v;
+    } catch (e) {}
+    return DEFAULT_DURATION;
+  }
+
+  function saveDuration() {
+    try { localStorage.setItem('cookieTimerDuration', String(duration)); } catch (e) {}
+  }
+
+  function format(sec) {
+    if (sec >= 60) {
+      var m = Math.floor(sec / 60);
+      var s = sec % 60;
+      return m + ':' + (s < 10 ? '0' : '') + s;
+    }
+    return String(sec);
+  }
+
   function render(remaining) {
-    timeEl.textContent = remaining;
-    progress.style.strokeDashoffset = CIRC * (1 - remaining / DURATION);
+    timeEl.textContent = format(remaining);
+    progress.style.strokeDashoffset = CIRC * (1 - remaining / duration);
+  }
+
+  function markActiveChip() {
+    var chips = document.querySelectorAll('.chip');
+    chips.forEach(function (chip) {
+      chip.classList.toggle('active', parseInt(chip.dataset.sec, 10) === duration);
+    });
+  }
+
+  function stop() {
+    if (ticker) { clearInterval(ticker); ticker = null; }
+  }
+
+  function showIdle() {
+    stop();
+    body.classList.remove('done');
+    labelEl.textContent = duration >= 60 ? 'min:sec' : 'seconds';
+    hintEl.textContent = 'Tap the timer to start';
+    render(duration);
+    markActiveChip();
+  }
+
+  function setDuration(sec) {
+    if (!(sec >= 1 && sec <= 3600)) return;
+    duration = Math.round(sec);
+    saveDuration();
+    customInput.value = '';
+    showIdle();
   }
 
   function beep() {
@@ -94,8 +199,7 @@
   }
 
   function finish() {
-    clearInterval(ticker);
-    ticker = null;
+    stop();
     body.classList.add('done');
     timeEl.textContent = '🍪 Done!';
     labelEl.textContent = '';
@@ -106,13 +210,13 @@
   }
 
   function start() {
-    if (ticker) clearInterval(ticker);
+    stop();
     if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
     body.classList.remove('done');
-    labelEl.textContent = 'seconds';
+    labelEl.textContent = duration >= 60 ? 'min:sec' : 'seconds';
     hintEl.textContent = 'Tap to restart';
-    endAt = Date.now() + DURATION * 1000;
-    render(DURATION);
+    endAt = Date.now() + duration * 1000;
+    render(duration);
     ticker = setInterval(function () {
       var remaining = Math.ceil((endAt - Date.now()) / 1000);
       if (remaining <= 0) { finish(); return; }
@@ -120,8 +224,25 @@
     }, 100);
   }
 
-  body.addEventListener('pointerdown', start);
-  render(DURATION);
+  body.addEventListener('pointerdown', function (e) {
+    if (e.target.closest('#controls')) return;
+    start();
+  });
+
+  document.getElementById('chips').addEventListener('click', function (e) {
+    var chip = e.target.closest('.chip');
+    if (chip) setDuration(parseInt(chip.dataset.sec, 10));
+  });
+
+  document.getElementById('custom-set').addEventListener('click', function () {
+    setDuration(parseInt(customInput.value, 10));
+  });
+
+  customInput.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') setDuration(parseInt(customInput.value, 10));
+  });
+
+  showIdle();
 </script>
 </body>
 </html>
