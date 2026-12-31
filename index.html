@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1a1a2e">
+<title>Cookie Timer</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    background: #1a1a2e;
+    color: #fff;
+    font-family: system-ui, -apple-system, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 24px;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: pointer;
+    overflow: hidden;
+    touch-action: manipulation;
+  }
+  #ring-wrap { position: relative; width: 260px; height: 260px; }
+  svg { transform: rotate(-90deg); }
+  #track { stroke: #2e2e4e; }
+  #progress {
+    stroke: #f5b942;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 0.1s linear;
+  }
+  #face {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+  #time { font-size: 72px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  #label { font-size: 18px; color: #9a9ab5; margin-top: 4px; }
+  #hint { font-size: 15px; color: #6a6a85; }
+  body.done { background: #14351f; }
+  body.done #progress { stroke: #4ade80; }
+  body.done #time { font-size: 56px; }
+</style>
+</head>
+<body>
+  <div id="ring-wrap">
+    <svg width="260" height="260" viewBox="0 0 260 260">
+      <circle id="track" cx="130" cy="130" r="120" fill="none" stroke-width="10"/>
+      <circle id="progress" cx="130" cy="130" r="120" fill="none" stroke-width="10"/>
+    </svg>
+    <div id="face">
+      <div id="time">30</div>
+      <div id="label">seconds</div>
+    </div>
+  </div>
+  <div id="hint">Tap anywhere to start</div>
+<script>
+  var DURATION = 30;
+  var CIRC = 2 * Math.PI * 120;
+  var endAt = 0, ticker = null, audioCtx = null;
+  var body = document.body;
+  var timeEl = document.getElementById('time');
+  var labelEl = document.getElementById('label');
+  var hintEl = document.getElementById('hint');
+  var progress = document.getElementById('progress');
+  progress.style.strokeDasharray = CIRC;
+
+  function render(remaining) {
+    timeEl.textContent = remaining;
+    progress.style.strokeDashoffset = CIRC * (1 - remaining / DURATION);
+  }
+
+  function beep() {
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      [0, 0.25, 0.5].forEach(function (t) {
+        var osc = audioCtx.createOscillator();
+        var gain = audioCtx.createGain();
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.frequency.value = 880;
+        gain.gain.setValueAtTime(0.2, audioCtx.currentTime + t);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + t + 0.2);
+        osc.start(audioCtx.currentTime + t);
+        osc.stop(audioCtx.currentTime + t + 0.22);
+      });
+    } catch (e) {}
+  }
+
+  function finish() {
+    clearInterval(ticker);
+    ticker = null;
+    body.classList.add('done');
+    timeEl.textContent = '🍪 Done!';
+    labelEl.textContent = '';
+    hintEl.textContent = 'Tap to go again';
+    progress.style.strokeDashoffset = 0;
+    if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
+    beep();
+  }
+
+  function start() {
+    if (ticker) clearInterval(ticker);
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    body.classList.remove('done');
+    labelEl.textContent = 'seconds';
+    hintEl.textContent = 'Tap to restart';
+    endAt = Date.now() + DURATION * 1000;
+    render(DURATION);
+    ticker = setInterval(function () {
+      var remaining = Math.ceil((endAt - Date.now()) / 1000);
+      if (remaining <= 0) { finish(); return; }
+      render(remaining);
+    }, 100);
+  }
+
+  body.addEventListener('pointerdown', start);
+  render(DURATION);
+</script>
+</body>
+</html>
